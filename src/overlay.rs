@@ -14,9 +14,10 @@ use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetCursorPos, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetCursorPos, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA,
+    UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::config::{HOTSPOT_X, HOTSPOT_Y, OVERLAY_ICON_SIZE, VIEWBOX_SIZE};
@@ -39,6 +40,7 @@ pub struct CursorOverlay {
     pixel_size: u32,
     hotspot_x: i32,
     hotspot_y: i32,
+    visible: bool,
 }
 
 impl CursorOverlay {
@@ -108,6 +110,7 @@ impl CursorOverlay {
                 pixel_size,
                 hotspot_x: (HOTSPOT_X * icon_scale).round() as i32,
                 hotspot_y: (HOTSPOT_Y * icon_scale).round() as i32,
+                visible: true,
             };
             overlay.apply_layered_bitmap(0, 0)?;
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -164,7 +167,26 @@ impl CursorOverlay {
         Ok(())
     }
 
+    pub fn set_visible(&mut self, visible: bool) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        unsafe {
+            ShowWindow(
+                self.hwnd,
+                if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+            );
+        }
+        if visible {
+            self.follow_cursor();
+        }
+    }
+
     pub fn follow_cursor(&mut self) {
+        if !self.visible {
+            return;
+        }
         unsafe {
             let mut cursor = POINT::default();
             if GetCursorPos(&mut cursor) == 0 {

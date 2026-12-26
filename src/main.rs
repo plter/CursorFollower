@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod icon;
 mod overlay;
+mod system_cursor;
 mod tray;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

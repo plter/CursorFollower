@@ -1,0 +1,9 @@
+[package]
+name = "CursorFollower"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+resvg = "0.51"
+tray-icon = "0.29"
+winit = "0.30"

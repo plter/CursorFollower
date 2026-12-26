@@ -29,7 +29,7 @@ impl ApplicationHandler<UserEvent> for App {
             self.tray = Some(Tray::new().expect("failed to create tray"));
         }
         if self.overlay.is_none() {
-            let overlay = CursorOverlay::new().expect("failed to create cursor overlay");
+            let mut overlay = CursorOverlay::new().expect("failed to create cursor overlay");
             overlay.follow_cursor();
             self.overlay = Some(overlay);
         }
@@ -44,7 +44,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(overlay) = &self.overlay {
+        if let Some(overlay) = &mut self.overlay {
             overlay.follow_cursor();
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
@@ -69,6 +69,7 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    crate::overlay::enable_dpi_awareness();
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
 
     let proxy = event_loop.create_proxy();

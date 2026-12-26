@@ -37,7 +37,7 @@ const TRAY_TOOLTIP: &str = "CursorFollower";
 const QUIT_MENU_TEXT: &str = "退出";
 
 enum UserEvent {
-    TrayIcon(TrayIconEvent),
+    TrayIcon,
     Menu(MenuEvent),
 }
 
@@ -293,7 +293,7 @@ impl ApplicationHandler<UserEvent> for App {
                     event_loop.exit();
                 }
             }
-            UserEvent::TrayIcon(_) => {}
+            UserEvent::TrayIcon => {}
         }
     }
 }
@@ -302,8 +302,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
 
     let proxy = event_loop.create_proxy();
-    TrayIconEvent::set_event_handler(Some(move |event| {
-        let _ = proxy.send_event(UserEvent::TrayIcon(event));
+    TrayIconEvent::set_event_handler(Some(move |_| {
+        let _ = proxy.send_event(UserEvent::TrayIcon);
     }));
 
     let proxy = event_loop.create_proxy();

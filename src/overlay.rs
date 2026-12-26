@@ -1,6 +1,9 @@
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread::JoinHandle;
 
 use resvg::tiny_skia;
 use windows_sys::Win32::Foundation::{HWND, POINT, SIZE};
@@ -20,7 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-use crate::config::{HOTSPOT_X, HOTSPOT_Y, OVERLAY_ICON_SIZE, VIEWBOX_SIZE};
+use crate::config::{CURSOR_POLL_INTERVAL, HOTSPOT_X, HOTSPOT_Y, OVERLAY_ICON_SIZE, VIEWBOX_SIZE};
 use crate::icon::render_svg;
 
 const DEFAULT_DPI: u32 = 96;
@@ -31,7 +34,79 @@ pub fn enable_dpi_awareness() {
     }
 }
 
-pub struct CursorOverlay {
+pub struct CursorOverlayHandle {
+    visible: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl CursorOverlayHandle {
+    pub fn start(visible: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let visible = Arc::new(AtomicBool::new(visible));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_visible = Arc::clone(&visible);
+        let thread_stop = Arc::clone(&stop);
+        let (init_tx, init_rx) = mpsc::channel::<Result<(), String>>();
+        let thread = std::thread::Builder::new()
+            .name("cursor-overlay".into())
+            .spawn(move || overlay_thread(thread_visible, thread_stop, init_tx))?;
+        match init_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                visible,
+                stop,
+                thread: Some(thread),
+            }),
+            Ok(Err(err)) => {
+                let _ = thread.join();
+                Err(err.into())
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err("failed to initialize cursor overlay thread".into())
+            }
+        }
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.visible.store(visible, Ordering::Relaxed);
+    }
+}
+
+impl Drop for CursorOverlayHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn overlay_thread(
+    visible: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    init_tx: mpsc::Sender<Result<(), String>>,
+) {
+    let mut overlay = match CursorOverlay::new() {
+        Ok(overlay) => {
+            let _ = init_tx.send(Ok(()));
+            overlay
+        }
+        Err(err) => {
+            let _ = init_tx.send(Err(err.to_string()));
+            return;
+        }
+    };
+    while !stop.load(Ordering::Acquire) {
+        let should_show = visible.load(Ordering::Relaxed);
+        overlay.set_visible(should_show);
+        if should_show {
+            overlay.follow_cursor();
+        }
+        std::thread::sleep(CURSOR_POLL_INTERVAL);
+    }
+}
+
+struct CursorOverlay {
     hwnd: HWND,
     mem_dc: HDC,
     dib: HBITMAP,
@@ -44,7 +119,7 @@ pub struct CursorOverlay {
 }
 
 impl CursorOverlay {
-    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let mut cursor = POINT::default();
         unsafe {
             GetCursorPos(&mut cursor);
@@ -167,7 +242,7 @@ impl CursorOverlay {
         Ok(())
     }
 
-    pub fn set_visible(&mut self, visible: bool) {
+    fn set_visible(&mut self, visible: bool) {
         if self.visible == visible {
             return;
         }
@@ -183,7 +258,7 @@ impl CursorOverlay {
         }
     }
 
-    pub fn follow_cursor(&mut self) {
+    fn follow_cursor(&mut self) {
         if !self.visible {
             return;
         }

@@ -1,15 +1,13 @@
 use std::sync::Arc;
-use std::time::Instant;
 
 use tray_icon::menu::MenuEvent;
 use tray_icon::TrayIconEvent;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::WindowId;
 
-use crate::config::CURSOR_POLL_INTERVAL;
-use crate::overlay::CursorOverlay;
+use crate::overlay::CursorOverlayHandle;
 use crate::system_cursor;
 use crate::tray::Tray;
 
@@ -21,7 +19,7 @@ pub enum UserEvent {
 #[derive(Default)]
 pub struct App {
     tray: Option<Tray>,
-    overlay: Option<CursorOverlay>,
+    overlay: Option<CursorOverlayHandle>,
     system_cursor_hidden: bool,
 }
 
@@ -36,7 +34,7 @@ impl App {
         } else {
             system_cursor::show();
         }
-        if let Some(overlay) = &mut self.overlay {
+        if let Some(overlay) = &self.overlay {
             overlay.set_visible(hidden);
         }
     }
@@ -57,12 +55,10 @@ impl ApplicationHandler<UserEvent> for App {
             self.tray = Some(Tray::new().expect("failed to create tray"));
         }
         if self.overlay.is_none() {
-            self.overlay = Some(CursorOverlay::new().expect("failed to create cursor overlay"));
+            self.overlay =
+                Some(CursorOverlayHandle::start(true).expect("failed to create cursor overlay"));
         }
         self.set_system_cursor_hidden(true);
-        if let Some(overlay) = &mut self.overlay {
-            overlay.follow_cursor();
-        }
     }
 
     fn window_event(
@@ -71,15 +67,6 @@ impl ApplicationHandler<UserEvent> for App {
         _window_id: WindowId,
         _event: WindowEvent,
     ) {
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(overlay) = &mut self.overlay {
-            overlay.follow_cursor();
-        }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + CURSOR_POLL_INTERVAL,
-        ));
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
